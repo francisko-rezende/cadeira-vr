@@ -4,9 +4,10 @@
 
 A one-page web AR tool. It places a wheelchair-sized box, at real scale, on the floor through the phone's camera, so you can walk it to a doorway and see whether the chair fits.
 
-- **Android:** Chrome (WebXR). **iPhone:** Safari (AR Quick Look).
+- **Android:** Chrome, using our own WebXR mode (`ar.js`): the box can follow the phone or be fixed in place, and hold-to-repeat buttons move and rotate it.
+- **iPhone:** Safari, using AR Quick Look (no custom controls: Safari has no WebXR).
 - The camera only works over **HTTPS**, so the page has to be hosted. It's on GitHub Pages, which redeploys from `main` on every push. `localhost` works on desktop but has no AR.
-- There is no build step: `index.html` loads `<model-viewer>` and three.js from a CDN and generates the box as a GLB in the browser.
+- There is no build step: `index.html` loads `<model-viewer>` (preview, Quick Look) and three.js from a CDN. `box.js` builds the box for both the preview and the AR mode.
 
 Preset sizes are typical overall dimensions (width × length × height). Always check the specs of the exact model before buying.
 

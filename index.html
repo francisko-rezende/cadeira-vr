@@ -20,7 +20,25 @@
     .ar-btn { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); border: 0; border-radius: 999px;
               background: var(--accent); color: #fff; font: 600 1rem system-ui, sans-serif; padding: 12px 22px; min-height: 48px;
               box-shadow: 0 4px 14px rgb(0 0 0 / .2); }
-    .no-ar { position: absolute; left: 12px; right: 12px; bottom: 12px; background: #fff7d6; border-radius: 10px; padding: 8px 12px; font-size: .9rem; }
+    .ar-btn[hidden] { display: none; }
+    .stage { position: relative; }
+    /* AR controls, shown over the camera view (WebXR dom-overlay). */
+    .ar-overlay { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none;
+                  padding: calc(12px + env(safe-area-inset-top)) 12px calc(16px + env(safe-area-inset-bottom)); color: #fff; }
+    .ar-overlay[hidden] { display: none; }
+    .ar-overlay button { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; font: 600 1rem system-ui, sans-serif;
+                         border: 0; border-radius: 12px; background: rgb(20 24 30 / .72); color: #fff; min-height: 48px; }
+    .ar-top { display: flex; gap: 10px; align-items: flex-start; }
+    .ar-top p, .ar-bottom p { margin: 0; padding: 8px 12px; background: rgb(20 24 30 / .6); border-radius: 10px; font-size: .95rem; }
+    .ar-top p { flex: 1; }
+    .ar-top button { padding: 0 16px; }
+    .ar-bottom { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .ar-bottom p { font-variant-numeric: tabular-nums; }
+    .ar-mode { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: min(100%, 360px); }
+    .ar-mode button[aria-pressed="true"] { background: var(--accent); }
+    .ar-pad { display: grid; grid-template-columns: repeat(3, 64px); grid-auto-rows: 64px; gap: 8px; }
+    .ar-pad button { font-size: 1.4rem; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
+    .ar-pad button small { font-size: .65rem; font-weight: 500; margin-top: 4px; opacity: .85; }
     .ar-unsupported { display: flex; gap: 14px; align-items: center; margin-top: 10px; padding: 12px 14px; background: #fff4e5; border: 1px solid #f5c27a; border-radius: 12px; }
     .ar-unsupported[hidden] { display: none; }
     .ar-unsupported p { margin: 0; }
@@ -51,12 +69,15 @@
   <h1>Cabe a cadeira?</h1>
   <p class="lead">Escolha um tamanho, toque em <b>Ver no meu espaço</b> e leve a caixa até a porta.</p>
 
-  <model-viewer id="viewer" alt="Caixa do tamanho da cadeira de rodas"
-    ar ar-modes="webxr quick-look" ar-scale="fixed" ar-placement="floor"
-    camera-controls touch-action="pan-y" shadow-intensity="0.6" camera-orbit="35deg 65deg auto">
-    <button slot="ar-button" class="ar-btn">Ver no meu espaço</button>
-    <div slot="ar-failure" class="no-ar">Não foi possível abrir a câmera. Tente pelo Chrome (Android) ou Safari (iPhone).</div>
-  </model-viewer>
+  <div class="stage">
+    <!-- Preview, and AR Quick Look on iPhone. Android uses the WebXR mode in ar.js. -->
+    <model-viewer id="viewer" alt="Caixa do tamanho da cadeira de rodas"
+      ar ar-modes="quick-look" ar-scale="fixed" ar-placement="floor"
+      camera-controls touch-action="pan-y" shadow-intensity="0.6" camera-orbit="35deg 65deg auto">
+      <span slot="ar-button" hidden></span>
+    </model-viewer>
+    <button type="button" id="ar-button" class="ar-btn" hidden>Ver no meu espaço</button>
+  </div>
   <div class="ar-unsupported" id="ar-unsupported" role="status" hidden>
     <img id="qr" alt="QR code com o link desta página" />
     <div>
@@ -96,8 +117,34 @@
   </details>
 </main>
 
+<div id="ar-overlay" class="ar-overlay" hidden>
+  <div class="ar-top">
+    <p data-hint></p>
+    <button type="button" data-exit>Sair</button>
+  </div>
+  <div class="ar-bottom">
+    <p data-status></p>
+    <div class="ar-mode" role="group" aria-label="Modo da caixa">
+      <button type="button" data-mode="follow">Seguir o celular</button>
+      <button type="button" data-mode="fixed">Fixar aqui</button>
+    </div>
+    <div class="ar-pad">
+      <button type="button" data-action="turnLeft" aria-label="Girar para a esquerda">↺<small>girar</small></button>
+      <button type="button" data-action="forward" aria-label="Mais longe">▲<small>longe</small></button>
+      <button type="button" data-action="turnRight" aria-label="Girar para a direita">↻<small>girar</small></button>
+      <button type="button" data-action="left" aria-label="Para a esquerda">◀<small>esq.</small></button>
+      <button type="button" data-action="center" aria-label="Trazer de volta para a frente">◎<small>centro</small></button>
+      <button type="button" data-action="right" aria-label="Para a direita">▶<small>dir.</small></button>
+      <span></span>
+      <button type="button" data-action="back" aria-label="Mais perto">▼<small>perto</small></button>
+      <span></span>
+    </div>
+  </div>
+</div>
+
 <script type="module">
-  import * as THREE from 'three';
+  import { buildBox } from './box.js';
+  import { startAr, webXrArSupported } from './ar.js';
   import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
   import QRCode from 'https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm';
 
@@ -133,33 +180,8 @@
     return { w: Number(inputs.w.value), l: Number(inputs.l.value), h: Number(inputs.h.value) };
   }
 
-  function buildBox(wM, lM, hM) {
-    const scene = new THREE.Scene();
-    const fill = new THREE.Mesh(
-      new THREE.BoxGeometry(wM, hM, lM),
-      new THREE.MeshStandardMaterial({ color: 0x2f81f7, transparent: true, opacity: 0.3, roughness: 0.8, depthWrite: false }),
-    );
-    fill.position.y = hM / 2;
-    scene.add(fill);
-
-    // Solid edges so the outline stays readable against any wall.
-    const t = 0.015;
-    const edgeMat = new THREE.MeshStandardMaterial({ color: 0xff7a00, roughness: 0.6 });
-    const bar = (sx, sy, sz, x, y, z) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), edgeMat);
-      m.position.set(x, y, z);
-      scene.add(m);
-    };
-    const [x, z] = [wM / 2, lM / 2];
-    for (const y of [t / 2, hM - t / 2]) {
-      bar(wM, t, t, 0, y, -z + t / 2); bar(wM, t, t, 0, y, z - t / 2);
-      bar(t, t, lM, -x + t / 2, y, 0); bar(t, t, lM, x - t / 2, y, 0);
-    }
-    for (const sx of [-x + t / 2, x - t / 2]) for (const sz of [-z + t / 2, z - t / 2]) bar(t, hM, t, sx, hM / 2, sz);
-    return scene;
-  }
-
   let currentUrl;
+  let boxCm = null; // what the AR view shows, width including the hand margin
   async function render() {
     const d = readDims();
     if (![d.w, d.l, d.h].every((v) => v >= 10 && v <= 300)) {
@@ -168,6 +190,7 @@
     }
     const extra = hands.checked ? HAND_MARGIN_CM * 2 : 0;
     const w = d.w + extra;
+    boxCm = { w, l: d.l, h: d.h };
 
     presetButtons.forEach((b, i) => {
       const p = PRESETS[i];
@@ -183,16 +206,32 @@
     currentUrl = url;
   }
 
-  // model-viewer hides its AR button when the device can't place models; say so instead.
-  // Same checks model-viewer runs: WebXR AR (Android Chrome) or AR Quick Look (iPhone Safari).
-  async function deviceSupportsAr() {
-    if (document.createElement('a').relList.supports('ar')) return true;
-    return Boolean(await navigator.xr?.isSessionSupported('immersive-ar').catch(() => false));
-  }
-  deviceSupportsAr().then(async (ok) => {
-    if (ok) return;
-    document.getElementById('ar-unsupported').hidden = false;
-    document.getElementById('qr').src = await QRCode.toDataURL(location.href.split('#')[0], { margin: 1, width: 224 });
+  // Android Chrome: our WebXR mode (follow / fixed, with controls). iPhone Safari: AR Quick Look.
+  // Anything else: say so, with a QR code to open the page on a phone.
+  const arButton = document.getElementById('ar-button');
+  const overlay = document.getElementById('ar-overlay');
+  const quickLook = document.createElement('a').relList.supports('ar');
+  webXrArSupported().then(async (webXr) => {
+    if (webXr) {
+      arButton.hidden = false;
+      arButton.addEventListener('click', async () => {
+        if (!boxCm) return;
+        arButton.disabled = true;
+        try {
+          await startAr({ w: boxCm.w / 100, l: boxCm.l / 100, h: boxCm.h / 100, overlay });
+        } catch (err) {
+          alert(`Não foi possível abrir a câmera: ${err.message}`);
+        } finally {
+          arButton.disabled = false;
+        }
+      });
+    } else if (quickLook) {
+      arButton.hidden = false;
+      arButton.addEventListener('click', () => viewer.activateAR());
+    } else {
+      document.getElementById('ar-unsupported').hidden = false;
+      document.getElementById('qr').src = await QRCode.toDataURL(location.href.split('#')[0], { margin: 1, width: 224 });
+    }
   });
 
   for (const el of [...Object.values(inputs), hands]) el.addEventListener('input', render);
