@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Cabe a cadeira?</title>
+  <script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@4.0.0/dist/model-viewer.min.js"></script>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js",
+                   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/" } }
+  </script>
+  <style>
+    :root { color-scheme: light; --accent: #1f6feb; --ink: #1b1f24; --muted: #5b6470; --line: #d8dee4; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: #f6f8fa; }
+    main { max-width: 560px; margin: 0 auto; padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); }
+    h1 { font-size: 1.4rem; margin: 4px 0 2px; }
+    p.lead { margin: 0 0 16px; color: var(--muted); }
+    model-viewer { width: 100%; height: 42vh; min-height: 260px; background: #e9eef3; border-radius: 14px; }
+    .ar-btn { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); border: 0; border-radius: 999px;
+              background: var(--accent); color: #fff; font: 600 1rem system-ui, sans-serif; padding: 12px 22px; min-height: 48px;
+              box-shadow: 0 4px 14px rgb(0 0 0 / .2); }
+    .no-ar { position: absolute; left: 12px; right: 12px; bottom: 12px; background: #fff7d6; border-radius: 10px; padding: 8px 12px; font-size: .9rem; }
+    fieldset { border: 0; padding: 0; margin: 18px 0 0; }
+    legend { font-weight: 600; margin-bottom: 8px; }
+    .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .presets button { text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 10px 12px; min-height: 48px; font: inherit; color: inherit; }
+    .presets button small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .presets button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+    .note { margin: 8px 0 0; font-size: .85rem; color: var(--muted); }
+    .presets button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+    .dims { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    label.dim { display: flex; flex-direction: column; font-size: .9rem; color: var(--muted); }
+    label.dim input { margin-top: 4px; font-size: 16px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; width: 100%; font-variant-numeric: tabular-nums; }
+    label.check { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; }
+    label.check input { width: 22px; height: 22px; margin: 2px 0 0; flex: none; }
+    .summary { margin-top: 14px; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px; font-variant-numeric: tabular-nums; }
+    details { margin-top: 18px; }
+    details summary { font-weight: 600; cursor: pointer; }
+    details li { margin: 6px 0; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Cabe a cadeira?</h1>
+  <p class="lead">Escolha um tamanho, toque em <b>Ver no meu espaço</b> e leve a caixa até a porta.</p>
+
+  <model-viewer id="viewer" alt="Caixa do tamanho da cadeira de rodas"
+    ar ar-modes="webxr quick-look" ar-scale="fixed" ar-placement="floor"
+    camera-controls touch-action="pan-y" shadow-intensity="0.6" camera-orbit="35deg 65deg auto">
+    <button slot="ar-button" class="ar-btn">Ver no meu espaço</button>
+    <div slot="ar-failure" class="no-ar">Não foi possível abrir a câmera. Tente pelo Chrome (Android) ou Safari (iPhone).</div>
+  </model-viewer>
+
+  <fieldset>
+    <legend>Tamanhos comuns</legend>
+    <div class="presets" id="presets"></div>
+    <p class="note">Medidas da cadeira aberta, tiradas de fichas de lojas brasileiras. Números com ~ são estimados: confira no modelo exato.</p>
+  </fieldset>
+
+  <fieldset>
+    <legend>Medidas (cm)</legend>
+    <div class="dims">
+      <label class="dim">Largura <input id="w" type="number" inputmode="decimal" min="20" max="200" step="1" /></label>
+      <label class="dim">Comprimento <input id="l" type="number" inputmode="decimal" min="20" max="250" step="1" /></label>
+      <label class="dim">Altura <input id="h" type="number" inputmode="decimal" min="20" max="200" step="1" /></label>
+    </div>
+    <label class="check">
+      <input id="hands" type="checkbox" checked />
+      <span>Somar espaço para as mãos nos aros (+5 cm de cada lado)</span>
+    </label>
+    <div class="summary" id="summary"></div>
+  </fieldset>
+
+  <details>
+    <summary>Dicas para medir a porta</summary>
+    <ul>
+      <li>Meça o vão <b>com a porta aberta</b>: a própria folha da porta e as dobradiças roubam alguns centímetros.</li>
+      <li>Corredores estreitos com curva também contam: a cadeira precisa girar, não só passar reto.</li>
+      <li>As medidas prontas são médias de mercado. Antes de comprar, use as medidas do modelo exato (largura <b>total</b>, aberta).</li>
+      <li>No celular, ande devagar com a caixa e confira se ela atravessa o batente sem encostar.</li>
+    </ul>
+  </details>
+</main>
+
+<script type="module">
+  import * as THREE from 'three';
+  import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+
+  // Overall open dimensions in cm (width × length × height) of manual chairs sold in Brazil,
+  // taken from retailer spec sheets. `approx` lists the values the listings did not give.
+  const PRESETS = [
+    { name: 'Dobrável simples (aço)',     model: 'Jaguaribe 1009',          w: 64, l: 103, h: 96 },
+    { name: 'Dobrável estreita',          model: 'Ortobras AVD, assento 40', w: 60, l: 100, h: 90, approx: ['l', 'h'] },
+    { name: 'Dobrável alumínio',          model: 'Jaguaribe Agile, assento 44', w: 68, l: 100, h: 92, approx: ['h'] },
+    { name: 'Reclinável',                 model: 'Jaguaribe Fit, assento 44', w: 68, l: 121, h: 120, approx: ['h'] },
+    { name: 'Para obeso (até 180 kg)',    model: 'Dellamed D500',           w: 82, l: 105, h: 91, approx: ['l'] },
+  ];
+  const HAND_MARGIN_CM = 5;
+
+  const viewer = document.getElementById('viewer');
+  const inputs = { w: document.getElementById('w'), l: document.getElementById('l'), h: document.getElementById('h') };
+  const hands = document.getElementById('hands');
+  const summary = document.getElementById('summary');
+  const presetBox = document.getElementById('presets');
+
+  const presetButtons = PRESETS.map((p) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    const fmt = (k) => (p.approx?.includes(k) ? '~' : '') + p[k];
+    b.innerHTML = `${p.name}<small>ex.: ${p.model}</small><small>${fmt('w')} × ${fmt('l')} × ${fmt('h')} cm</small>`;
+    b.addEventListener('click', () => { setDims(p); render(); });
+    presetBox.append(b);
+    return b;
+  });
+
+  function setDims({ w, l, h }) { inputs.w.value = w; inputs.l.value = l; inputs.h.value = h; }
+  function readDims() {
+    return { w: Number(inputs.w.value), l: Number(inputs.l.value), h: Number(inputs.h.value) };
+  }
+
+  function buildBox(wM, lM, hM) {
+    const scene = new THREE.Scene();
+    const fill = new THREE.Mesh(
+      new THREE.BoxGeometry(wM, hM, lM),
+      new THREE.MeshStandardMaterial({ color: 0x2f81f7, transparent: true, opacity: 0.3, roughness: 0.8, depthWrite: false }),
+    );
+    fill.position.y = hM / 2;
+    scene.add(fill);
+
+    // Solid edges so the outline stays readable against any wall.
+    const t = 0.015;
+    const edgeMat = new THREE.MeshStandardMaterial({ color: 0xff7a00, roughness: 0.6 });
+    const bar = (sx, sy, sz, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), edgeMat);
+      m.position.set(x, y, z);
+      scene.add(m);
+    };
+    const [x, z] = [wM / 2, lM / 2];
+    for (const y of [t / 2, hM - t / 2]) {
+      bar(wM, t, t, 0, y, -z + t / 2); bar(wM, t, t, 0, y, z - t / 2);
+      bar(t, t, lM, -x + t / 2, y, 0); bar(t, t, lM, x - t / 2, y, 0);
+    }
+    for (const sx of [-x + t / 2, x - t / 2]) for (const sz of [-z + t / 2, z - t / 2]) bar(t, hM, t, sx, hM / 2, sz);
+    return scene;
+  }
+
+  let currentUrl;
+  async function render() {
+    const d = readDims();
+    if (![d.w, d.l, d.h].every((v) => v >= 10 && v <= 300)) {
+      summary.textContent = 'Digite medidas entre 10 e 300 cm.';
+      return;
+    }
+    const extra = hands.checked ? HAND_MARGIN_CM * 2 : 0;
+    const w = d.w + extra;
+
+    presetButtons.forEach((b, i) => {
+      const p = PRESETS[i];
+      b.setAttribute('aria-pressed', String(p.w === d.w && p.l === d.l && p.h === d.h));
+    });
+    summary.innerHTML = `Caixa: <b>${w} × ${d.l} × ${d.h} cm</b> (largura × comprimento × altura)` +
+      (extra ? `<br>A porta precisa ter pelo menos <b>${w} cm</b> de vão livre.` : `<br>A porta precisa ter pelo menos <b>${w} cm</b> de vão livre, mais folga para as mãos.`);
+
+    const glb = await new GLTFExporter().parseAsync(buildBox(w / 100, d.l / 100, d.h / 100), { binary: true });
+    const url = URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' }));
+    viewer.src = url;
+    if (currentUrl) URL.revokeObjectURL(currentUrl);
+    currentUrl = url;
+  }
+
+  for (const el of [...Object.values(inputs), hands]) el.addEventListener('input', render);
+  setDims(PRESETS[0]);
+  render();
+</script>
+</body>
+</html>
