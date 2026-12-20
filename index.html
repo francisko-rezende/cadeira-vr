@@ -21,6 +21,12 @@
               background: var(--accent); color: #fff; font: 600 1rem system-ui, sans-serif; padding: 12px 22px; min-height: 48px;
               box-shadow: 0 4px 14px rgb(0 0 0 / .2); }
     .no-ar { position: absolute; left: 12px; right: 12px; bottom: 12px; background: #fff7d6; border-radius: 10px; padding: 8px 12px; font-size: .9rem; }
+    .ar-unsupported { display: flex; gap: 14px; align-items: center; margin-top: 10px; padding: 12px 14px; background: #fff4e5; border: 1px solid #f5c27a; border-radius: 12px; }
+    .ar-unsupported[hidden] { display: none; }
+    .ar-unsupported p { margin: 0; }
+    .ar-unsupported p + p { margin-top: 4px; font-size: .9rem; color: var(--muted); }
+    .ar-unsupported img { width: 112px; height: 112px; flex: none; border-radius: 6px; background: #fff; }
+    @media (pointer: coarse) { .ar-unsupported img { display: none; } }
     fieldset { border: 0; padding: 0; margin: 18px 0 0; }
     legend { font-weight: 600; margin-bottom: 8px; }
     .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -51,6 +57,13 @@
     <button slot="ar-button" class="ar-btn">Ver no meu espaço</button>
     <div slot="ar-failure" class="no-ar">Não foi possível abrir a câmera. Tente pelo Chrome (Android) ou Safari (iPhone).</div>
   </model-viewer>
+  <div class="ar-unsupported" id="ar-unsupported" role="status" hidden>
+    <img id="qr" alt="QR code com o link desta página" />
+    <div>
+      <p><b>Este aparelho não abre a caixa no seu espaço.</b></p>
+      <p>Abra este link no celular: Chrome no Android ou Safari no iPhone. No computador dá para ver só a prévia acima.</p>
+    </div>
+  </div>
 
   <fieldset>
     <legend>Tamanhos comuns</legend>
@@ -86,6 +99,7 @@
 <script type="module">
   import * as THREE from 'three';
   import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+  import QRCode from 'https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm';
 
   // Overall open dimensions in cm (width × length × height) of manual chairs sold in Brazil,
   // taken from retailer spec sheets. `approx` lists the values the listings did not give.
@@ -168,6 +182,18 @@
     if (currentUrl) URL.revokeObjectURL(currentUrl);
     currentUrl = url;
   }
+
+  // model-viewer hides its AR button when the device can't place models; say so instead.
+  // Same checks model-viewer runs: WebXR AR (Android Chrome) or AR Quick Look (iPhone Safari).
+  async function deviceSupportsAr() {
+    if (document.createElement('a').relList.supports('ar')) return true;
+    return Boolean(await navigator.xr?.isSessionSupported('immersive-ar').catch(() => false));
+  }
+  deviceSupportsAr().then(async (ok) => {
+    if (ok) return;
+    document.getElementById('ar-unsupported').hidden = false;
+    document.getElementById('qr').src = await QRCode.toDataURL(location.href.split('#')[0], { margin: 1, width: 224 });
+  });
 
   for (const el of [...Object.values(inputs), hands]) el.addEventListener('input', render);
   setDims(PRESETS[0]);
