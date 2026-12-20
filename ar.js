@@ -5,16 +5,37 @@ const MOVE_STEP = 0.02;                  // metres per tick while a button is he
 const TURN_STEP = THREE.MathUtils.degToRad(2);
 const TICK_MS = 50;
 const MIN_GAP = 0.2;                     // closest the box's near edge may get to the phone
-const PHONE_HEIGHT = 1.3;                // starting guess: phone held this far above the floor
+const PHONE_HEIGHT = 1.3;                // floor guess (m below the phone) until the floor is detected
 const DEFAULT_FOLLOW = { gap: 1.2, side: 0, yaw: 0 }; // near edge 1.2 m ahead, centred, square to you
 
 export function webXrArSupported() {
   return navigator.xr?.isSessionSupported('immersive-ar').catch(() => false) ?? Promise.resolve(false);
 }
 
-// Runs a WebXR AR session. The box starts a set distance in front of the phone and is
-// placed by hand with the on-screen buttons: it can follow the phone or stay fixed in
-// the room. `overlay` holds those controls (see index.html).
+// Soft dark patch under the box, so it reads as standing on the floor.
+function contactShadow(w, l) {
+  const pad = 0.25;
+  const [pw, pl] = [w + pad * 2, l + pad * 2];
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.filter = 'blur(24px)';
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  const [mx, mz] = [(pad / pw) * 512, (pad / pl) * 512];
+  ctx.fillRect(mx, mz, 512 - mx * 2, 512 - mz * 2);
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(pw, pl),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: 0x000000, transparent: true, depthWrite: false }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.002;
+  mesh.renderOrder = -1;
+  return mesh;
+}
+
+// Runs a WebXR AR session. The box starts a set distance in front of the phone, sits on
+// the floor once hit-testing finds it, and is placed by hand with the on-screen buttons:
+// it can follow the phone or stay fixed in the room. `overlay` holds those controls.
 export async function startAr({ w, l, h, overlay }) {
   const $ = (sel) => overlay.querySelector(sel);
   const hint = $('[data-hint]');
@@ -33,15 +54,20 @@ export async function startAr({ w, l, h, overlay }) {
   scene.add(new THREE.HemisphereLight(0xffffff, 0x666666, 3));
   const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.01, 50);
   const box = buildBox(w, l, h);
+  box.add(contactShadow(w, l));
   box.visible = false; // until the first pose places it
   scene.add(box);
 
   // Placement state. Follow mode: offsets relative to where the phone points.
-  // Fixed mode: a position and heading in the room. Both share the floor height.
+  // Fixed mode: a position and heading in the room. Both share the floor height:
+  // detected (or guessed) floor plus the hand adjustment from the up/down buttons.
   let mode = 'follow';
   const follow = { ...DEFAULT_FOLLOW };
   const fixed = { pos: new THREE.Vector3(), yaw: 0 };
-  let floorY = null;
+  let floorY = null;        // detected floor; null until the first hit
+  let guessY = null;        // used until then
+  let lift = 0;             // up/down buttons
+  let hitSource = null;
 
   const camPos = new THREE.Vector3();
   const camQuat = new THREE.Quaternion();
@@ -78,8 +104,8 @@ export async function startAr({ w, l, h, overlay }) {
     right: () => (mode === 'follow' ? (follow.side += MOVE_STEP) : fixed.pos.addScaledVector(right, MOVE_STEP)),
     turnLeft: () => (mode === 'follow' ? (follow.yaw += TURN_STEP) : (fixed.yaw += TURN_STEP)),
     turnRight: () => (mode === 'follow' ? (follow.yaw -= TURN_STEP) : (fixed.yaw -= TURN_STEP)),
-    up: () => { if (floorY !== null) floorY += MOVE_STEP / 2; },
-    down: () => { if (floorY !== null) floorY -= MOVE_STEP / 2; },
+    up: () => { lift += MOVE_STEP / 2; },
+    down: () => { lift -= MOVE_STEP / 2; },
     center: () => { Object.assign(follow, DEFAULT_FOLLOW); mode = 'follow'; markMode(); },
   };
 
@@ -109,7 +135,18 @@ export async function startAr({ w, l, h, overlay }) {
       fwd.copy(tmp.normalize());
       right.set(-fwd.z, 0, fwd.x);
     }
-    floorY ??= camPos.y - PHONE_HEIGHT;
+    guessY ??= camPos.y - PHONE_HEIGHT;
+
+    for (const hit of hitSource ? frame.getHitTestResults(hitSource) : []) {
+      const m = hit.getPose(ref)?.transform.matrix;
+      // Roughly horizontal surfaces clearly below the phone: the floor, not a table top.
+      if (!m || m[5] < 0.8 || m[13] > camPos.y - 0.3) continue;
+      const y = m[13];
+      // Jump to a clearly lower surface (a table was found first); otherwise smooth out noise.
+      if (floorY === null) lift = 0;
+      floorY = floorY === null || y < floorY - 0.1 ? y : THREE.MathUtils.lerp(floorY, y, 0.1);
+      break;
+    }
 
     if (mode === 'follow') {
       box.position.copy(camPos).addScaledVector(fwd, follow.gap + l / 2).addScaledVector(right, follow.side);
@@ -118,12 +155,12 @@ export async function startAr({ w, l, h, overlay }) {
       box.position.copy(fixed.pos);
       box.rotation.y = fixed.yaw;
     }
-    box.position.y = floorY;
+    box.position.y = (floorY ?? guessY) + lift;
     box.visible = true;
 
-    hint.textContent = mode === 'follow'
-      ? 'Use os botões para posicionar. "Subir/descer" ajusta até a caixa encostar no chão.'
-      : 'A caixa está parada. Ande em volta dela ou até a porta.';
+    if (floorY === null) hint.textContent = 'Procurando o chão: aponte o celular para o chão e mexa devagar.';
+    else if (mode === 'follow') hint.textContent = 'Chão encontrado. A caixa anda com você; "Fixar aqui" deixa ela parada.';
+    else hint.textContent = 'A caixa está parada. Ande em volta dela ou até a porta.';
     tmp.subVectors(box.position, camPos).setY(0);
     const gap = Math.max(0, tmp.length() - l / 2);
     status.textContent = `${Math.round(w * 100)} × ${Math.round(l * 100)} × ${Math.round(h * 100)} cm · a ~${gap.toFixed(1).replace('.', ',')} m de você`;
@@ -147,6 +184,7 @@ export async function startAr({ w, l, h, overlay }) {
 
   const cleanup = () => {
     renderer.setAnimationLoop(null);
+    hitSource?.cancel();
     cleanups.forEach((fn) => fn());
     renderer.domElement.remove();
     renderer.dispose();
@@ -157,10 +195,18 @@ export async function startAr({ w, l, h, overlay }) {
   let session;
   try {
     session = await navigator.xr.requestSession('immersive-ar', {
-      optionalFeatures: ['dom-overlay'], // without it there are no controls, but the box still shows
+      // Both optional: without hit-test the floor stays guessed (up/down still work),
+      // without dom-overlay there are no controls, but the box still shows.
+      optionalFeatures: ['hit-test', 'dom-overlay'],
       domOverlay: { root: overlay },
     });
     await renderer.xr.setSession(session);
+    // Aim the floor search ~30° below where the camera points, so it finds the floor
+    // while the phone is held upright too.
+    hitSource = await session.requestHitTestSource?.({
+      space: await session.requestReferenceSpace('viewer'),
+      offsetRay: new XRRay({ x: 0, y: 0, z: 0 }, { x: 0, y: -0.6, z: -1 }),
+    }).catch(() => null);
   } catch (err) {
     await session?.end().catch(() => {});
     cleanup();
