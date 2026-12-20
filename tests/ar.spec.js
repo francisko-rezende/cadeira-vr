@@ -10,13 +10,17 @@ const hint = (page) => page.locator('[data-hint]');
 const tap = (page, selector) => page.locator(selector).dispatchEvent('click');
 const ar = (page, fn) => page.evaluate(fn);
 
-async function hold(page, action, ms) {
+// Hold a control until `check` passes (or time out), like a person watching the box.
+// A fixed hold time doesn't work: with several emulated rooms rendering in parallel the
+// page is so busy that the repeat timer only fires a few times.
+async function holdUntil(page, action, check) {
   const btn = page.locator(`[data-action="${action}"]`);
   await btn.dispatchEvent('pointerdown');
-  await page.waitForTimeout(ms);
-  await btn.dispatchEvent('pointerup');
-  // The box moves on the next XR frame; the emulator renders frames slowly.
-  await page.waitForTimeout(400);
+  try {
+    await check();
+  } finally {
+    await btn.dispatchEvent('pointerup');
+  }
 }
 
 async function startAr(page) {
@@ -32,6 +36,9 @@ const boxPos = (page) => ar(page, () => {
   const { x, y, z } = window.__ar.box.position;
   return { x, y, z, yaw: window.__ar.box.rotation.y };
 });
+// The box moves on the next XR frame, and the emulator renders frames slowly and
+// unevenly, so poll instead of reading once.
+const box = (page, key) => expect.poll(async () => (await boxPos(page))[key], { timeout: 5000 });
 
 test('without AR support, the page says so instead of showing the button', async ({ page }) => {
   await page.goto('./');
@@ -57,16 +64,15 @@ test('follow mode keeps the box ahead; fixed mode leaves it in place', async ({ 
   expect(start.z).toBeLessThan(-1.2);
 
   await ar(page, () => { window.__xrDevice.position.z += 1; });
-  await page.waitForTimeout(300);
+  await box(page, 'z').toBeGreaterThan(start.z + 0.95);
   const followed = await boxPos(page);
   expect(followed.z - start.z).toBeCloseTo(1, 1);
 
   await tap(page, '[data-mode="fixed"]');
   await ar(page, () => { window.__xrDevice.position.z += 1; });
-  await page.waitForTimeout(300);
+  await expect(page.locator('[data-status]')).toContainText('a ~2,');
   const fixed = await boxPos(page);
   expect(fixed.z).toBeCloseTo(followed.z, 2);
-  await expect(page.locator('[data-status]')).toContainText('a ~2,');
 
   // Back to follow: the box must not jump.
   await tap(page, '[data-mode="follow"]');
@@ -79,23 +85,15 @@ test('buttons move, rotate, raise and re-centre the box', async ({ page }) => {
   await startAr(page);
   const start = await boxPos(page);
 
-  await hold(page, 'forward', 500);
-  expect((await boxPos(page)).z).toBeLessThan(start.z - 0.1);
+  await holdUntil(page, 'forward', () => box(page, 'z').toBeLessThan(start.z - 0.1));
+  await holdUntil(page, 'right', () => box(page, 'x').toBeGreaterThan(start.x + 0.1));
+  await holdUntil(page, 'turnLeft', () => box(page, 'yaw').toBeGreaterThan(start.yaw + 0.1));
+  await holdUntil(page, 'up', () => box(page, 'y').toBeGreaterThan(start.y + 0.05));
 
-  await hold(page, 'right', 500);
-  expect((await boxPos(page)).x).toBeGreaterThan(start.x + 0.1);
-
-  await hold(page, 'turnLeft', 500);
-  expect((await boxPos(page)).yaw).toBeGreaterThan(start.yaw + 0.1);
-
-  await hold(page, 'up', 500);
-  expect((await boxPos(page)).y).toBeGreaterThan(start.y + 0.05);
-
-  await hold(page, 'center', 50);
-  await page.waitForTimeout(200);
-  const centred = await boxPos(page);
-  expect(centred.x).toBeCloseTo(start.x, 2);
-  expect(centred.z).toBeCloseTo(start.z, 2);
+  await page.locator('[data-action="center"]').dispatchEvent('pointerdown');
+  await page.locator('[data-action="center"]').dispatchEvent('pointerup');
+  await box(page, 'x').toBeCloseTo(start.x, 2);
+  await box(page, 'z').toBeCloseTo(start.z, 2);
 });
 
 test('Sair ends the session and cleans up', async ({ page }) => {
