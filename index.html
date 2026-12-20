@@ -21,6 +21,8 @@
               background: var(--accent); color: #fff; font: 600 1rem system-ui, sans-serif; padding: 12px 22px; min-height: 48px;
               box-shadow: 0 4px 14px rgb(0 0 0 / .2); }
     .ar-btn[hidden] { display: none; }
+    .link-btn { display: block; margin: 8px auto 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: .95rem; text-decoration: underline; min-height: 44px; padding: 0 8px; }
+    .link-btn[hidden] { display: none; }
     .stage { position: relative; }
     /* AR controls, shown over the camera view (WebXR dom-overlay). */
     .ar-overlay { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none;
@@ -73,14 +75,16 @@
   <p class="lead">Escolha um tamanho, toque em <b>Ver no meu espaço</b> e leve a caixa até a porta.</p>
 
   <div class="stage">
-    <!-- Preview, and AR Quick Look on iPhone. Android uses the WebXR mode in ar.js. -->
+    <!-- Preview, AR Quick Look on iPhone, and the simple AR mode on Android.
+         The main Android mode (follow/fixed, controls) is in ar.js. -->
     <model-viewer id="viewer" alt="Caixa do tamanho da cadeira de rodas"
-      ar ar-modes="quick-look" ar-scale="fixed" ar-placement="floor"
+      ar ar-modes="webxr quick-look" ar-scale="fixed" ar-placement="floor"
       camera-controls touch-action="pan-y" shadow-intensity="0.6" camera-orbit="35deg 65deg auto">
       <span slot="ar-button" hidden></span>
     </model-viewer>
     <button type="button" id="ar-button" class="ar-btn" hidden>Ver no meu espaço</button>
   </div>
+  <button type="button" id="ar-simple" class="link-btn" hidden>A caixa não apareceu? Abrir o modo simples</button>
   <div class="ar-unsupported" id="ar-unsupported" role="status" hidden>
     <img id="qr" alt="QR code com o link desta página" />
     <div>
@@ -232,6 +236,10 @@
   webXrArSupported().then(async (webXr) => {
     if (webXr) {
       arButton.hidden = false;
+      // Fallback: model-viewer's own WebXR mode (no follow mode or controls).
+      const simple = document.getElementById('ar-simple');
+      simple.hidden = false;
+      simple.addEventListener('click', () => viewer.activateAR());
       arButton.addEventListener('click', async () => {
         if (!boxCm) return;
         arButton.disabled = true;
