@@ -5,6 +5,7 @@ const MOVE_STEP = 0.02;                  // metres per tick while a button is he
 const TURN_STEP = THREE.MathUtils.degToRad(2);
 const TICK_MS = 50;
 const MIN_GAP = 0.2;                     // closest the box's near edge may get to the phone
+const PHONE_HEIGHT_GUESS = 1.3;          // floor estimate (m below the phone) until a real floor hit
 const DEFAULT_FOLLOW = { gap: 1.2, side: 0, yaw: 0 }; // near edge 1.2 m ahead, centred, square to you
 
 export function webXrArSupported() {
@@ -24,35 +25,53 @@ export async function startAr({ w, l, h, overlay }) {
   renderer.setSize(innerWidth, innerHeight);
   renderer.xr.enabled = true;
   renderer.xr.setReferenceSpaceType('local');
+  renderer.domElement.style.cssText = 'position:fixed;inset:0;pointer-events:none';
+  document.body.append(renderer.domElement);
 
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xffffff, 0x666666, 3));
   const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.01, 50);
   const box = buildBox(w, l, h);
-  box.visible = false;
   scene.add(box);
 
   overlay.hidden = false;
   let session;
   try {
     session = await navigator.xr.requestSession('immersive-ar', {
-      requiredFeatures: ['hit-test', 'dom-overlay'],
+      // Both optional: without hit-test the floor stays estimated, without dom-overlay
+      // there are no controls, but the box still shows.
+      optionalFeatures: ['hit-test', 'dom-overlay'],
       domOverlay: { root: overlay },
     });
   } catch (err) {
     overlay.hidden = true;
+    renderer.domElement.remove();
     renderer.dispose();
     throw err;
   }
-  await renderer.xr.setSession(session);
-  const hitSource = await session.requestHitTestSource({ space: await session.requestReferenceSpace('viewer') });
+  let hitSource;
+  try {
+    await renderer.xr.setSession(session);
+    // Aim the floor search ~30° below where the camera points, so it finds the floor
+    // even while the phone is held upright.
+    hitSource = await session.requestHitTestSource?.({
+      space: await session.requestReferenceSpace('viewer'),
+      offsetRay: new XRRay({ x: 0, y: 0, z: 0 }, { x: 0, y: -0.6, z: -1 }),
+    }).catch(() => null);
+  } catch (err) {
+    await session.end().catch(() => {});
+    overlay.hidden = true;
+    renderer.domElement.remove();
+    renderer.dispose();
+    throw err;
+  }
 
   // Placement state. Follow mode: offsets relative to where the phone points.
   // Fixed mode: a position and heading in the room.
   let mode = 'follow';
   const follow = { ...DEFAULT_FOLLOW };
   const fixed = { pos: new THREE.Vector3(), yaw: 0 };
-  let floorY = null;
+  let floorY = null;        // from hit tests; until then the floor is estimated
 
   const camPos = new THREE.Vector3();
   const camQuat = new THREE.Quaternion();
@@ -106,57 +125,68 @@ export async function startAr({ w, l, h, overlay }) {
   on($('[data-exit]'), 'click', () => session.end());
   markMode();
 
+  let failed = false;
   renderer.setAnimationLoop((_, frame) => {
+    if (failed) return;
+    try {
+      update(frame);
+    } catch (err) {
+      // Keep the error on screen: otherwise the view just freezes with no clue why.
+      failed = true;
+      hint.textContent = `Erro: ${err.message}`;
+      console.error(err);
+    }
+    renderer.render(scene, camera);
+  });
+
+  function update(frame) {
+    if (!frame) return; // three also calls the loop from window rAF, without an XR frame
     const ref = renderer.xr.getReferenceSpace();
     const pose = frame.getViewerPose(ref);
-    if (pose) {
-      const { position: p, orientation: o } = pose.transform;
-      camPos.set(p.x, p.y, p.z);
-      camQuat.set(o.x, o.y, o.z, o.w);
-      tmp.set(0, 0, -1).applyQuaternion(camQuat).setY(0);
-      // Looking straight down gives no useful heading: keep the last one.
-      if (tmp.lengthSq() > 0.04) {
-        fwd.copy(tmp.normalize());
-        right.set(-fwd.z, 0, fwd.x);
-      }
+    if (!pose) return;
+    const { position: p, orientation: o } = pose.transform;
+    camPos.set(p.x, p.y, p.z);
+    camQuat.set(o.x, o.y, o.z, o.w);
+    tmp.set(0, 0, -1).applyQuaternion(camQuat).setY(0);
+    // Looking straight down gives no useful heading: keep the last one.
+    if (tmp.lengthSq() > 0.04) {
+      fwd.copy(tmp.normalize());
+      right.set(-fwd.z, 0, fwd.x);
     }
 
-    for (const hit of frame.getHitTestResults(hitSource)) {
+    for (const hit of hitSource ? frame.getHitTestResults(hitSource) : []) {
       const m = hit.getPose(ref)?.transform.matrix;
-      // Horizontal surfaces well below the phone: the floor, not a table top.
-      if (!m || m[5] < 0.9 || m[13] > camPos.y - 0.4) continue;
+      // Roughly horizontal surfaces clearly below the phone: the floor, not a table top.
+      if (!m || m[5] < 0.8 || m[13] > camPos.y - 0.3) continue;
       const y = m[13];
       floorY = floorY === null || y < floorY - 0.1 ? y : THREE.MathUtils.lerp(floorY, y, 0.1);
       break;
     }
 
-    if (floorY === null) {
-      hint.textContent = 'Aponte o celular para o chão e mexa devagar…';
+    if (mode === 'follow') {
+      box.position.copy(camPos).addScaledVector(fwd, follow.gap + l / 2).addScaledVector(right, follow.side);
+      box.rotation.y = camYaw() + follow.yaw;
     } else {
-      if (mode === 'follow') {
-        box.position.copy(camPos).addScaledVector(fwd, follow.gap + l / 2).addScaledVector(right, follow.side);
-        box.rotation.y = camYaw() + follow.yaw;
-      } else {
-        box.position.copy(fixed.pos);
-        box.rotation.y = fixed.yaw;
-      }
-      box.position.y = floorY;
-      box.visible = true;
-      hint.textContent = mode === 'follow'
-        ? 'A caixa anda junto com você. Toque em "Fixar aqui" para deixá-la parada.'
-        : 'A caixa está parada. Ande em volta dela.';
-      tmp.subVectors(box.position, camPos).setY(0);
-      const gap = Math.max(0, tmp.length() - l / 2);
-      status.textContent = `${Math.round(w * 100)} × ${Math.round(l * 100)} × ${Math.round(h * 100)} cm · a ~${gap.toFixed(1).replace('.', ',')} m de você`;
+      box.position.copy(fixed.pos);
+      box.rotation.y = fixed.yaw;
     }
-    renderer.render(scene, camera);
-  });
+    box.position.y = floorY ?? camPos.y - PHONE_HEIGHT_GUESS;
+
+    if (floorY === null) hint.textContent = 'Procurando o chão: aponte o celular para o chão e mexa devagar…';
+    else if (mode === 'follow') hint.textContent = 'A caixa anda junto com você. Toque em "Fixar aqui" para deixá-la parada.';
+    else hint.textContent = 'A caixa está parada. Ande em volta dela.';
+
+    tmp.subVectors(box.position, camPos).setY(0);
+    const gap = Math.max(0, tmp.length() - l / 2);
+    status.textContent = `${Math.round(w * 100)} × ${Math.round(l * 100)} × ${Math.round(h * 100)} cm · a ~${gap.toFixed(1).replace('.', ',')} m de você`;
+  }
 
   return new Promise((resolve) => {
     session.addEventListener('end', () => {
       renderer.setAnimationLoop(null);
-      hitSource.cancel();
+      hitSource?.cancel();
       cleanups.forEach((fn) => fn());
+      renderer.domElement.remove();
       renderer.dispose();
       overlay.hidden = true;
       resolve();

@@ -62,6 +62,9 @@
     details { margin-top: 18px; }
     details summary { font-weight: 600; cursor: pointer; }
     details li { margin: 6px 0; }
+    details.models { margin-top: 10px; }
+    details.models summary { font-weight: 500; color: var(--accent); }
+    details.models a { color: var(--accent); }
   </style>
 </head>
 <body>
@@ -90,6 +93,10 @@
     <legend>Tamanhos comuns</legend>
     <div class="presets" id="presets"></div>
     <p class="note">Medidas da cadeira aberta, tiradas de fichas de lojas brasileiras. Números com ~ são estimados: confira no modelo exato.</p>
+    <details class="models">
+      <summary>Ver esses modelos nas lojas</summary>
+      <ul id="model-links"></ul>
+    </details>
   </fieldset>
 
   <fieldset>
@@ -151,11 +158,16 @@
   // Overall open dimensions in cm (width × length × height) of manual chairs sold in Brazil,
   // taken from retailer spec sheets. `approx` lists the values the listings did not give.
   const PRESETS = [
-    { name: 'Dobrável simples (aço)',     model: 'Jaguaribe 1009',          w: 64, l: 103, h: 96 },
-    { name: 'Dobrável estreita',          model: 'Ortobras AVD, assento 40', w: 60, l: 100, h: 90, approx: ['l', 'h'] },
-    { name: 'Dobrável alumínio',          model: 'Jaguaribe Agile, assento 44', w: 68, l: 100, h: 92, approx: ['h'] },
-    { name: 'Reclinável',                 model: 'Jaguaribe Fit, assento 44', w: 68, l: 121, h: 120, approx: ['h'] },
-    { name: 'Para obeso (até 180 kg)',    model: 'Dellamed D500',           w: 82, l: 105, h: 91, approx: ['l'] },
+    { name: 'Dobrável simples (aço)', model: 'Jaguaribe 1009', w: 64, l: 103, h: 96,
+      url: 'https://www.paguemenos.com.br/cadeira-de-rodas-1009-jaguaribe-dobravel-com-pneu-macico-1yf69843p4356854/p' },
+    { name: 'Dobrável estreita', model: 'Ortobras AVD, assento 40', w: 60, l: 100, h: 90, approx: ['l', 'h'],
+      url: 'https://www.paguemenos.com.br/cadeira-de-rodas-avd-aluminio-ortobras-vermelha-40cm-16984lx5469246r8/p' },
+    { name: 'Dobrável alumínio', model: 'Jaguaribe Agile, assento 44', w: 68, l: 100, h: 92, approx: ['h'],
+      url: 'https://www.paguemenos.com.br/cadeira-de-rodas-agile-jaguaribe-com-elevacao-de-pernas-vermelha-44cm-z17374u065712k33/p' },
+    { name: 'Reclinável', model: 'Jaguaribe Fit, assento 44', w: 68, l: 121, h: 120, approx: ['h'],
+      url: 'https://www.drogaraia.com.br/cadeira-de-rodas-fit-reclinavel-jaguaribe-44cm-716862.html' },
+    { name: 'Para obeso (até 180 kg)', model: 'Dellamed D500', w: 82, l: 105, h: 91, approx: ['l'],
+      url: 'https://www.drogasil.com.br/cadeira-de-rodas-dobravel-para-obeso-180-kg-assento-60-cm-d500-dellamed-1344589.html' },
   ];
   const HAND_MARGIN_CM = 5;
 
@@ -174,6 +186,12 @@
     presetBox.append(b);
     return b;
   });
+
+  document.getElementById('model-links').append(...PRESETS.map((p) => {
+    const li = document.createElement('li');
+    li.innerHTML = `${p.name}: <a href="${p.url}" target="_blank" rel="noopener">${p.model}</a>`;
+    return li;
+  }));
 
   function setDims({ w, l, h }) { inputs.w.value = w; inputs.l.value = l; inputs.h.value = h; }
   function readDims() {
