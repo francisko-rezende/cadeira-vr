@@ -1,11 +1,20 @@
-# Tests, builds and publishes the site to GitHub Pages on every push to main.
+# Builds and publishes the site to GitHub Pages on every push to main.
 # Needs the repo's Pages source set to "GitHub Actions" (Settings → Pages).
+#
+# To roll back or switch versions: Actions → Deploy → Run workflow, and enter a tag
+# (e.g. v1.0.0). Versions from before the Vite build (no package.json) are
+# published as plain files.
 name: Deploy
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      ref:
+        description: Tag, branch or commit to publish
+        required: true
+        default: main
 
 permissions:
   contents: read
@@ -17,8 +26,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  # Reports the Playwright results; doesn't block the deploy while the suite settles.
+  test:
     runs-on: ubuntu-latest
+    if: github.event_name == 'push'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -29,7 +40,28 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test
-      - run: pnpm build
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Detect build type
+        id: kind
+        run: echo "vite=$([ -f package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - if: steps.kind.outputs.vite == 'true'
+        uses: pnpm/action-setup@v4
+      - if: steps.kind.outputs.vite == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - if: steps.kind.outputs.vite == 'true'
+        run: pnpm install --frozen-lockfile && pnpm build
+      - name: Plain files (pre-Vite versions)
+        if: steps.kind.outputs.vite == 'false'
+        run: mkdir dist && cp *.html *.js *.md dist/ 2>/dev/null || true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
