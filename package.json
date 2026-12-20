@@ -1,0 +1,23 @@
+{
+  "name": "cadeira-vr",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.4.1",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "@google/model-viewer": "^4.4.0",
+    "qrcode": "^1.5.4",
+    "three": "^0.183.2"
+  },
+  "devDependencies": {
+    "@iwer/sem": "^2.9.2",
+    "@playwright/test": "^1.66.1",
+    "iwer": "^2.9.2",
+    "vite": "^8.4.4"
+  }
+}

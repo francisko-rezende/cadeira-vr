@@ -122,6 +122,11 @@ export async function startAr({ w, l, h, overlay }) {
   modeButtons.forEach((b) => on(b, 'click', () => setMode(b.dataset.mode)));
   markMode();
 
+  // Dev only: lets the Playwright tests read where the box is.
+  if (import.meta.env.DEV) {
+    window.__ar = { box, camPos, get floorY() { return floorY; }, get lift() { return lift; }, get mode() { return mode; } };
+  }
+
   function update(frame) {
     const ref = renderer.xr.getReferenceSpace();
     const pose = frame.getViewerPose(ref);
