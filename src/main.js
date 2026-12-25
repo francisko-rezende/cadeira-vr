@@ -54,16 +54,27 @@ function readDims() {
 }
 
 let currentUrl;
-let boxCm = null; // what the AR view shows, width including the hand margin
+let boxCm = null; // what the AR view shows, width including the hand margin; null while the sizes are invalid
+let arRunning = false;
+const arButton = document.getElementById('ar-button');
+const simpleButton = document.getElementById('ar-simple');
+function updateArButtons() {
+  arButton.disabled = !boxCm || arRunning;
+  simpleButton.disabled = !boxCm;
+}
+
 async function render() {
   const d = readDims();
   if (![d.w, d.l, d.h].every((v) => v >= 10 && v <= 300)) {
     summary.textContent = 'Digite medidas entre 10 e 300 cm.';
+    boxCm = null;
+    updateArButtons();
     return;
   }
   const extra = hands.checked ? HAND_MARGIN_CM * 2 : 0;
   const w = d.w + extra;
   boxCm = { w, l: d.l, h: d.h };
+  updateArButtons();
 
   presetButtons.forEach((b, i) => {
     const p = PRESETS[i];
@@ -81,25 +92,24 @@ async function render() {
 
 // Android Chrome: our WebXR mode (follow / fixed, with controls). iPhone Safari: AR Quick Look.
 // Anything else: say so, with a QR code to open the page on a phone.
-const arButton = document.getElementById('ar-button');
 const overlay = document.getElementById('ar-overlay');
 const quickLook = document.createElement('a').relList.supports('ar');
 webXrArSupported().then(async (webXr) => {
   if (webXr) {
     arButton.hidden = false;
     // Fallback: model-viewer's own WebXR mode (no follow mode or controls).
-    const simple = document.getElementById('ar-simple');
-    simple.hidden = false;
-    simple.addEventListener('click', () => viewer.activateAR());
+    simpleButton.hidden = false;
+    simpleButton.addEventListener('click', () => viewer.activateAR());
     arButton.addEventListener('click', async () => {
-      if (!boxCm) return;
-      arButton.disabled = true;
+      arRunning = true;
+      updateArButtons();
       try {
         await startAr({ w: boxCm.w / 100, l: boxCm.l / 100, h: boxCm.h / 100, overlay });
       } catch (err) {
         alert(`Não foi possível abrir a câmera: ${err.message}`);
       } finally {
-        arButton.disabled = false;
+        arRunning = false;
+        updateArButtons();
       }
     });
   } else if (quickLook) {

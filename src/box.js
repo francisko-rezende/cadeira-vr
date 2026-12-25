@@ -4,8 +4,10 @@ import * as THREE from 'three';
 // Width runs along x, length along z, height along y. Sizes in metres.
 export function buildBox(w, l, h) {
   const group = new THREE.Group();
+  // Slightly smaller than the edges: on the same plane the two would z-fight.
+  const inset = 0.002;
   const fill = new THREE.Mesh(
-    new THREE.BoxGeometry(w, h, l),
+    new THREE.BoxGeometry(w - inset * 2, h - inset * 2, l - inset * 2),
     new THREE.MeshStandardMaterial({ color: 0x2f81f7, transparent: true, opacity: 0.3, roughness: 0.8, depthWrite: false }),
   );
   fill.position.y = h / 2;

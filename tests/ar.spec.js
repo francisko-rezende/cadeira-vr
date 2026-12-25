@@ -23,8 +23,14 @@ async function holdUntil(page, action, check) {
   }
 }
 
-async function startAr(page) {
+// The AR button only shows once the emulator is installed and the page script has run.
+async function openEmulated(page) {
   await page.goto('./?emulate');
+  await expect(page.locator('#ar-button')).toBeVisible();
+}
+
+async function startAr(page) {
+  await openEmulated(page);
   await page.locator('#ar-button').click();
   await expect(page.locator('#ar-overlay')).toBeVisible();
   // Tilt the phone ~45° down so the floor search hits the floor.
@@ -101,5 +107,89 @@ test('Sair ends the session and cleans up', async ({ page }) => {
   await tap(page, '[data-exit]');
   await expect(page.locator('#ar-overlay')).toBeHidden();
   await expect(page.locator('body > canvas')).toHaveCount(0);
+  await expect(page.locator('#ar-button')).toBeEnabled();
+});
+
+// Replaces what the floor search finds with one horizontal surface at `window.__surfaceY`,
+// and counts the frames that have seen it.
+const fakeSurface = (page, y) => page.evaluate((surfaceY) => {
+  window.__surfaceY = surfaceY;
+  window.__framesSeen = 0;
+  XRFrame.prototype.getHitTestResults = () => {
+    window.__framesSeen += 1;
+    return [{ getPose: () => ({ transform: { matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, window.__surfaceY, -1, 1] } }) }];
+  };
+}, y);
+const framesSeen = (page) => expect.poll(() => ar(page, () => window.__framesSeen), { timeout: 15_000 });
+
+test('furniture does not lift the box off the floor', async ({ page }) => {
+  await startAr(page);
+  await fakeSurface(page, -0.85);
+  await framesSeen(page).toBeGreaterThan(30);
+  expect((await boxPos(page)).y).toBeCloseTo(-1.6, 1);
+});
+
+test('a table found before the floor is replaced by the floor', async ({ page }) => {
+  await openEmulated(page);
+  await fakeSurface(page, -0.85);
+  await page.locator('#ar-button').click();
+  await expect(hint(page)).toContainText('Chão encontrado');
+  await box(page, 'y').toBeCloseTo(-0.85, 2);
+  await ar(page, () => { window.__surfaceY = -1.6; });
+  await box(page, 'y').toBeCloseTo(-1.6, 2);
+});
+
+test('AR is unavailable while the sizes are invalid', async ({ page }) => {
+  await openEmulated(page);
+  await page.locator('#w').fill('500');
+  await expect(page.locator('#ar-button')).toBeDisabled();
+  await expect(page.locator('#ar-simple')).toBeDisabled();
+  await page.locator('#w').fill('70');
+  await page.locator('#ar-button').click();
+  await expect(page.locator('[data-status]')).toContainText('80 × 103 × 96 cm'); // 70 + 5 cm per hand
+});
+
+test('beside a fixed box, the distance is to its side, and following it does not make it jump', async ({ page }) => {
+  await startAr(page);
+  await tap(page, '[data-mode="fixed"]');
+  // Stand 1 m from the long side: the default box is 0.74 m wide.
+  await ar(page, () => {
+    const { box, camPos } = window.__ar;
+    window.__xrDevice.position.x += box.position.x + 0.37 + 1 - camPos.x;
+    window.__xrDevice.position.z += box.position.z - camPos.z;
+  });
+  await expect(page.locator('[data-status]')).toContainText('a ~1,0 m');
+
+  const before = await boxPos(page);
+  await tap(page, '[data-mode="follow"]');
+  await page.waitForTimeout(300);
+  const after = await boxPos(page);
+  expect(after.x).toBeCloseTo(before.x, 2);
+  expect(after.z).toBeCloseTo(before.z, 2);
+});
+
+test('without floor detection, the hint points to the height buttons', async ({ page }) => {
+  await openEmulated(page);
+  await ar(page, () => {
+    XRSession.prototype.requestHitTestSource = () => Promise.reject(new DOMException('no hit-test', 'NotSupportedError'));
+  });
+  await page.locator('#ar-button').click();
+  await expect(hint(page)).toContainText('não detecta o chão');
+});
+
+test('the page recovers when the session ends while AR is starting', async ({ page }) => {
+  await openEmulated(page);
+  await ar(page, () => {
+    XRSession.prototype.requestHitTestSource = async function () {
+      await this.end();
+      throw new DOMException('session ended', 'InvalidStateError');
+    };
+    window.__sawOverlay = false;
+    new MutationObserver(() => { window.__sawOverlay = true; })
+      .observe(document.getElementById('ar-overlay'), { attributes: true, attributeFilter: ['hidden'] });
+  });
+  await page.locator('#ar-button').click();
+  await expect.poll(() => ar(page, () => window.__sawOverlay)).toBe(true);
+  await expect(page.locator('#ar-overlay')).toBeHidden();
   await expect(page.locator('#ar-button')).toBeEnabled();
 });
